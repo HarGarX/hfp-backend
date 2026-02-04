@@ -14,6 +14,14 @@ async function bootstrap() {
   // Use Winston logger
   app.useLogger(app.get(WINSTON_MODULE_NEST_PROVIDER));
 
+  // Enable CORS for frontend
+  app.enableCors({
+    origin: ['http://localhost:3001', 'http://127.0.0.1:3001'],
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'Accept'],
+  });
+
   // Apply Enhanced Logging Interceptor globally
   const enhancedLoggingInterceptor = app.get(EnhancedLoggingInterceptor);
   app.useGlobalInterceptors(enhancedLoggingInterceptor);
