@@ -60,6 +60,21 @@ export class TransactionService {
       throw new NotFoundException('Account not found or does not belong to household');
     }
 
+    // Validate sufficient balance for expenses (prevent overdraft)
+    if (
+      createTransactionDto.transaction_type === TransactionType.EXPENSE &&
+      createTransactionDto.status === TransactionStatus.COMPLETED
+    ) {
+      const transactionAmount = Number(createTransactionDto.amount);
+      const availableBalance = Number(account.available_balance || account.current_balance);
+      
+      if (transactionAmount > availableBalance) {
+        throw new BadRequestException(
+          `Insufficient balance. Available: $${availableBalance.toFixed(2)}, Required: $${transactionAmount.toFixed(2)}`
+        );
+      }
+    }
+
     // Validate transfer account if provided
     if (createTransactionDto.transfer_account_id) {
       const transferAccount = await this.accountRepository.findByIdWithHousehold(
@@ -97,6 +112,17 @@ export class TransactionService {
     });
 
     const savedTransaction = await this.transactionRepository.saveWithHousehold(householdId, transaction);
+    
+    // Update account balance incrementally (only for completed transactions)
+    if (createTransactionDto.status === TransactionStatus.COMPLETED) {
+      await this.updateAccountBalance(
+        householdId,
+        createTransactionDto.account_id,
+        createTransactionDto.amount,
+        createTransactionDto.transaction_type,
+        false,
+      );
+    }
     
     // Invalidate transaction cache
     await this.cacheService.del(householdId, 'transactions:list');
@@ -258,7 +284,44 @@ export class TransactionService {
         : transaction.recurring_end_date,
     });
 
+    const oldAmount = Number(transaction.amount);
+    const oldType = transaction.transaction_type;
+    const oldStatus = transaction.status;
+    const oldAccountId = transaction.account_id;
+    
     const updated = await this.transactionRepository.saveWithHousehold(householdId, transaction);
+
+    // Handle balance updates based on what changed
+    const newAmount = Number(updated.amount);
+    const newType = updated.transaction_type;
+    const newStatus = updated.status;
+    const newAccountId = updated.account_id;
+
+    // If account changed, reverse from old account and apply to new account
+    if (oldAccountId !== newAccountId) {
+      // Reverse from old account (if was completed)
+      if (oldStatus === TransactionStatus.COMPLETED) {
+        await this.updateAccountBalance(householdId, oldAccountId, oldAmount, oldType, true);
+      }
+      // Apply to new account (if now completed)
+      if (newStatus === TransactionStatus.COMPLETED) {
+        await this.updateAccountBalance(householdId, newAccountId, newAmount, newType, false);
+      }
+    } else {
+      // Same account - handle status or amount/type changes
+      if (oldStatus === TransactionStatus.COMPLETED && newStatus !== TransactionStatus.COMPLETED) {
+        // Was completed, now not - reverse the transaction
+        await this.updateAccountBalance(householdId, oldAccountId, oldAmount, oldType, true);
+      } else if (oldStatus !== TransactionStatus.COMPLETED && newStatus === TransactionStatus.COMPLETED) {
+        // Was not completed, now is - apply the transaction
+        await this.updateAccountBalance(householdId, newAccountId, newAmount, newType, false);
+      } else if (oldStatus === TransactionStatus.COMPLETED && newStatus === TransactionStatus.COMPLETED) {
+        // Both completed - reverse old and apply new
+        await this.updateAccountBalance(householdId, oldAccountId, oldAmount, oldType, true);
+        await this.updateAccountBalance(householdId, newAccountId, newAmount, newType, false);
+      }
+      // If neither was/is completed, no balance change needed
+    }
 
     // Invalidate caches
     await this.cacheService.del(householdId, `transactions:${id}`);
@@ -270,7 +333,21 @@ export class TransactionService {
 
   async remove(id: string, householdId: string): Promise<void> {
     const transaction = await this.findOne(id, householdId);
+    const accountId = transaction.account_id;
+    const wasCompleted = transaction.status === TransactionStatus.COMPLETED;
+    
     await this.transactionRepository.softDelete(id);
+
+    // Update account balance by reversing the transaction (only if it was completed)
+    if (wasCompleted) {
+      await this.updateAccountBalance(
+        householdId,
+        accountId,
+        transaction.amount,
+        transaction.transaction_type,
+        true, // isReversal = true
+      );
+    }
 
     // Invalidate caches
     await this.cacheService.del(householdId, `transactions:${id}`);
@@ -390,5 +467,117 @@ export class TransactionService {
     await this.cacheService.del(householdId, 'transactions:summary');
 
     return saved;
+  }
+
+  /**
+   * Update account balance incrementally based on a transaction
+   */
+  private async updateAccountBalance(
+    householdId: string,
+    accountId: string,
+    transactionAmount?: number,
+    transactionType?: TransactionType,
+    isReversal: boolean = false,
+  ): Promise<void> {
+    const account = await this.accountRepository.findByIdWithHousehold(householdId, accountId);
+    if (!account) return;
+
+    // If no transaction details provided, recalculate from scratch
+    if (transactionAmount === undefined || transactionType === undefined) {
+      await this.recalculateAccountBalance(householdId, accountId);
+      return;
+    }
+
+    const amount = Number(transactionAmount);
+    let balanceChange = 0;
+
+    // Calculate balance change based on transaction type
+    if (transactionType === TransactionType.EXPENSE) {
+      balanceChange = -Math.abs(amount); // Expenses decrease balance
+    } else if (transactionType === TransactionType.INCOME) {
+      balanceChange = Math.abs(amount); // Income increases balance
+    } else if (transactionType === TransactionType.REFUND) {
+      balanceChange = Math.abs(amount); // Refunds increase balance
+    } else if (transactionType === TransactionType.ADJUSTMENT) {
+      balanceChange = amount; // Adjustments can be positive or negative
+    }
+
+    // Reverse the change if this is a deletion/reversal
+    if (isReversal) {
+      balanceChange = -balanceChange;
+    }
+
+    // Update balances
+    const currentBalance = Number(account.current_balance) || 0;
+    account.current_balance = currentBalance + balanceChange;
+    account.available_balance = account.current_balance; // For now, available = current
+
+    await this.accountRepository.saveWithHousehold(householdId, account);
+
+    // Invalidate account cache
+    await this.cacheService.del(householdId, 'accounts:list');
+    await this.cacheService.del(householdId, `accounts:${accountId}`);
+  }
+
+  /**
+   * Recalculate account balance from scratch (used for complex updates)
+   */
+  private async recalculateAccountBalance(householdId: string, accountId: string): Promise<void> {
+    const account = await this.accountRepository.findByIdWithHousehold(householdId, accountId);
+    if (!account) return;
+
+    // Get initial balance (we'll use the account's opening balance or current if no transactions)
+    const transactions = await this.transactionRepository.find({
+      where: {
+        household_id: householdId,
+        account_id: accountId,
+        status: TransactionStatus.COMPLETED,
+      },
+      order: {
+        date: 'ASC',
+        created_at: 'ASC',
+      },
+    });
+
+    // If no transactions, keep current balance as is
+    if (transactions.length === 0) return;
+
+    // Get the balance before the first transaction (we need to work backwards)
+    // For now, we'll recalculate by applying all transactions to current balance
+    let calculatedBalance = Number(account.current_balance) || 0;
+
+    // First, reverse all existing transactions to get opening balance
+    for (const t of transactions) {
+      const amount = Number(t.amount);
+      if (t.transaction_type === TransactionType.EXPENSE) {
+        calculatedBalance += Math.abs(amount); // Add back expenses
+      } else if (t.transaction_type === TransactionType.INCOME) {
+        calculatedBalance -= Math.abs(amount); // Remove income
+      } else if (t.transaction_type === TransactionType.REFUND) {
+        calculatedBalance -= Math.abs(amount); // Remove refunds
+      }
+    }
+
+    // Now apply all transactions forward
+    for (const t of transactions) {
+      const amount = Number(t.amount);
+      if (t.transaction_type === TransactionType.EXPENSE) {
+        calculatedBalance -= Math.abs(amount);
+      } else if (t.transaction_type === TransactionType.INCOME) {
+        calculatedBalance += Math.abs(amount);
+      } else if (t.transaction_type === TransactionType.REFUND) {
+        calculatedBalance += Math.abs(amount);
+      } else if (t.transaction_type === TransactionType.ADJUSTMENT) {
+        calculatedBalance += amount;
+      }
+    }
+
+    account.current_balance = calculatedBalance;
+    account.available_balance = calculatedBalance;
+    await this.accountRepository.saveWithHousehold(householdId, account);
+
+    // Invalidate cache
+    await this.cacheService.del(householdId, 'accounts:list');
+    await this.cacheService.del(householdId, `accounts:${accountId}`);
   }
 }

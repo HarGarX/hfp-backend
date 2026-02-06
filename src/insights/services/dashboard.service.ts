@@ -11,6 +11,7 @@ import { AccountStatus } from '../../accounts/entities/account.entity';
 import { LoanStatus } from '../../loans/entities/loan.entity';
 import { GoalStatus } from '../../goals/entities/goal.entity';
 import { HealthScoreCategory } from '../entities/financial-health-score.entity';
+import { TransactionType } from '../../expenses/entities/transaction.entity';
 
 @Injectable()
 export class DashboardService {
@@ -114,7 +115,7 @@ export class DashboardService {
     });
 
     const totalSpending = Math.abs(
-      transactions.reduce((sum, t) => sum + parseFloat(t.amount.toString()), 0),
+      transactions.reduce((sum, t) => sum + Number(t.amount), 0),
     );
 
     // Compare with previous period
@@ -130,7 +131,7 @@ export class DashboardService {
     });
 
     const previousSpending = Math.abs(
-      previousTransactions.reduce((sum, t) => sum + parseFloat(t.amount.toString()), 0),
+      previousTransactions.reduce((sum, t) => sum + Number(t.amount), 0),
     );
 
     const changePercentage =
@@ -275,8 +276,8 @@ export class DashboardService {
       id: t.id,
       title: t.description || t.category?.name || 'Transaction',
       date: t.date,
-      amount: parseFloat(t.amount.toString()),
-      type: parseFloat(t.amount.toString()) >= 0 ? 'income' : 'expense',
+      amount: Number(t.amount),
+      type: t.transaction_type === TransactionType.INCOME ? 'income' : 'expense',
       category: t.category?.name,
       account: t.account?.name,
     }));
@@ -297,7 +298,7 @@ export class DashboardService {
       }
 
       const data = monthlyMap.get(monthKey)!;
-      const amount = parseFloat(t.amount.toString());
+      const amount = Number(t.amount);
 
       if (amount >= 0) {
         data.income += amount;
