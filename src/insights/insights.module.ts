@@ -3,8 +3,10 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { Insight, FinancialHealthScore } from './entities';
 import { InsightsService } from './services/insights.service';
 import { FinancialHealthScoreService } from './services/financial-health-score.service';
+import { DashboardService } from './services/dashboard.service';
 import { InsightsController } from './controllers/insights.controller';
 import { HealthScoreController } from './controllers/health-score.controller';
+import { DashboardController } from './controllers/dashboard.controller';
 import { InsightRepository } from './repositories/insight.repository';
 import { FinancialHealthScoreRepository } from './repositories/financial-health-score.repository';
 
@@ -34,10 +36,11 @@ import { LoanRepository } from '../loans/repositories/loan.repository';
       Loan,
     ]),
   ],
-  controllers: [InsightsController, HealthScoreController],
+  controllers: [InsightsController, HealthScoreController, DashboardController],
   providers: [
     InsightsService,
     FinancialHealthScoreService,
+    DashboardService,
     InsightRepository,
     FinancialHealthScoreRepository,
     TransactionRepository,
@@ -46,6 +49,6 @@ import { LoanRepository } from '../loans/repositories/loan.repository';
     GoalRepository,
     LoanRepository,
   ],
-  exports: [InsightsService, FinancialHealthScoreService],
+  exports: [InsightsService, FinancialHealthScoreService, DashboardService],
 })
 export class InsightsModule {}

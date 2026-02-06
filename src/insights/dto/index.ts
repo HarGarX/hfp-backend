@@ -13,3 +13,5 @@ export {
   SpendingPatternDto,
   BudgetRecommendationDto,
 } from './health-score.dto';
+
+export { DashboardStatsDto } from './dashboard-stats.dto';
