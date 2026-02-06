@@ -10,7 +10,7 @@ import {
   Min,
   Max
 } from 'class-validator';
-import { AccountStatus } from '../entities/account.entity';
+import { AccountStatus, AccountType } from '../entities/account.entity';
 
 export class UpdateAccountDto {
   @IsOptional()
@@ -23,6 +23,10 @@ export class UpdateAccountDto {
   @IsString()
   @MaxLength(500)
   description?: string;
+
+  @IsOptional()
+  @IsEnum(AccountType)
+  account_type?: AccountType;
 
   @IsOptional()
   @IsEnum(AccountStatus)
