@@ -127,6 +127,8 @@ export class TransactionService {
     // Invalidate transaction cache
     await this.cacheService.del(householdId, 'transactions:list');
     await this.cacheService.del(householdId, 'transactions:summary');
+    // Invalidate dashboard cache since stats have changed
+    await this.invalidateDashboardCache(householdId);
     
     return savedTransaction;
   }
@@ -327,6 +329,8 @@ export class TransactionService {
     await this.cacheService.del(householdId, `transactions:${id}`);
     await this.cacheService.del(householdId, 'transactions:list');
     await this.cacheService.del(householdId, 'transactions:summary');
+    // Invalidate dashboard cache
+    await this.invalidateDashboardCache(householdId);
 
     return updated;
   }
@@ -353,6 +357,8 @@ export class TransactionService {
     await this.cacheService.del(householdId, `transactions:${id}`);
     await this.cacheService.del(householdId, 'transactions:list');
     await this.cacheService.del(householdId, 'transactions:summary');
+    // Invalidate dashboard cache
+    await this.invalidateDashboardCache(householdId);
   }
 
   async getTransactionSummary(
@@ -465,6 +471,8 @@ export class TransactionService {
     // Invalidate caches
     await this.cacheService.del(householdId, 'transactions:list');
     await this.cacheService.del(householdId, 'transactions:summary');
+    // Invalidate dashboard cache
+    await this.invalidateDashboardCache(householdId);
 
     return saved;
   }
@@ -517,6 +525,8 @@ export class TransactionService {
     // Invalidate account cache
     await this.cacheService.del(householdId, 'accounts:list');
     await this.cacheService.del(householdId, `accounts:${accountId}`);
+    // Invalidate dashboard cache since balances changed
+    await this.invalidateDashboardCache(householdId);
   }
 
   /**
@@ -578,6 +588,19 @@ export class TransactionService {
 
     // Invalidate cache
     await this.cacheService.del(householdId, 'accounts:list');
-    await this.cacheService.del(householdId, `accounts:${accountId}`);
+    await this.cacheService.del(householdId, `accounts:${accountId}`);    // Invalidate dashboard cache since balances changed
+    await this.invalidateDashboardCache(householdId);  }
+
+  /**
+   * Invalidate all dashboard-related caches
+   */
+  private async invalidateDashboardCache(householdId: string): Promise<void> {
+    // Clear all dashboard cache keys
+    const periods = ['week', 'month', 'quarter', 'year'];
+    for (const period of periods) {
+      await this.cacheService.del(householdId, `dashboard:stats:${period}`);
+    }
+    await this.cacheService.del(householdId, 'dashboard:cashflow');
+    await this.cacheService.del(householdId, 'dashboard:recent-activity');
   }
 }

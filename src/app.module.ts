@@ -14,7 +14,7 @@ import { AppService } from './app.service';
 import { HouseholdsModule } from './households/households.module';
 import { UsersModule } from './users/users.module';
 import { AccountsModule } from './accounts/accounts.module';
-import { ExpensesModule } from './expenses/expenses.module';
+import { TransactionsModule } from './expenses/expenses.module';
 import { LoansModule } from './loans/loans.module';
 import { GoalsModule } from './goals/goals.module';
 import { InsightsModule } from './insights/insights.module';
@@ -74,7 +74,7 @@ import { FeatureOverride } from './feature-toggles/entities/feature-override.ent
     HouseholdsModule, 
     UsersModule, 
     AccountsModule, 
-    ExpensesModule, 
+    TransactionsModule, 
     LoansModule, 
     GoalsModule, 
     InsightsModule, 

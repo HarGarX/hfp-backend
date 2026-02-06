@@ -20,4 +20,4 @@ import { AccountsModule } from '../accounts/accounts.module';
   providers: [TransactionService, CategoryService, TransactionRepository, CategoryRepository],
   exports: [TransactionService, CategoryService],
 })
-export class ExpensesModule {}
+export class TransactionsModule {}

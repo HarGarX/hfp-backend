@@ -86,6 +86,8 @@ export class AccountsService {
     // Invalidate accounts list cache
     await this.cacheService.del(householdId, 'accounts:list');
     await this.cacheService.del(householdId, 'accounts:summary');
+    // Invalidate dashboard cache
+    await this.invalidateDashboardCache(householdId);
     
     return savedAccount;
   }
@@ -223,7 +225,9 @@ export class AccountsService {
     await this.cacheService.del(householdId, `accounts:${id}`);
     await this.cacheService.del(householdId, 'accounts:list');
     await this.cacheService.del(householdId, 'accounts:summary');
-    
+    // Invalidate dashboard cache
+    await this.invalidateDashboardCache(householdId);
+
     return updatedAccount;
   }
 
@@ -238,6 +242,8 @@ export class AccountsService {
     await this.cacheService.del(householdId, `accounts:${id}`);
     await this.cacheService.del(householdId, 'accounts:list');
     await this.cacheService.del(householdId, 'accounts:summary');
+    // Invalidate dashboard cache
+    await this.invalidateDashboardCache(householdId);
   }
 
   async updateBalance(
@@ -319,5 +325,17 @@ export class AccountsService {
     const account = await this.findOne(id, householdId);
     account.status = AccountStatus.SUSPENDED;
     return this.accountsRepository.saveWithHousehold(householdId, account);
+  }
+
+  /**
+   * Invalidate all dashboard-related caches
+   */
+  private async invalidateDashboardCache(householdId: string): Promise<void> {
+    const periods = ['week', 'month', 'quarter', 'year'];
+    for (const period of periods) {
+      await this.cacheService.del(householdId, `dashboard:stats:${period}`);
+    }
+    await this.cacheService.del(householdId, 'dashboard:cashflow');
+    await this.cacheService.del(householdId, 'dashboard:recent-activity');
   }
 }
